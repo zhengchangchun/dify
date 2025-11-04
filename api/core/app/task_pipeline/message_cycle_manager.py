@@ -140,7 +140,30 @@ class MessageCycleManager:
         if not self._application_generate_entity.app_config.additional_features:
             raise ValueError("Additional features not found")
         if self._application_generate_entity.app_config.additional_features.show_retrieve_source:
-            self._task_state.metadata.retriever_resources = event.retriever_resources
+
+            existing_pairs = {
+                (r.dataset_id, r.document_id)
+                for r in self._task_state.metadata.retriever_resources or []
+                if r and r.dataset_id and r.document_id
+            }
+
+            merged_resources = [
+                r for r in self._task_state.metadata.retriever_resources or []
+                if r and (not r.dataset_id or not r.document_id or (r.dataset_id, r.document_id) in existing_pairs)
+            ]
+
+            new_resources = [
+                r for r in event.retriever_resources or []
+                if r and (not r.dataset_id or not r.document_id or (r.dataset_id, r.document_id) not in existing_pairs)
+            ]
+
+            merged_resources.extend(new_resources)
+            merged_resources.sort(key=lambda x: x.score or 0.0, reverse=True)
+
+            for i, resource in enumerate(merged_resources, 1):
+                resource.position = i
+
+            self._task_state.metadata.retriever_resources = merged_resources
 
     def message_file_to_stream_response(self, event: QueueMessageFileEvent) -> MessageFileStreamResponse | None:
         """
